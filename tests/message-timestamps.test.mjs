@@ -90,7 +90,7 @@ test("user message receives newline timestamp and avoids duplicate timestamp on 
 		availableWidth: 80,
 	});
 
-	assert.match(renderedOnce, /^Hello agent\n\x1b\[2m\d{2}:\d{2}:\d{2}\x1b\[22m$/);
+	assert.match(renderedOnce, /^Hello agent\n\n\x1b\[2m\d{2}:\d{2}:\d{2}\x1b\[22m$/);
 
 	const renderedTwice = registeredTransformer(renderedOnce, {
 		messageType: "user",
@@ -133,7 +133,50 @@ test("assistant message suppresses timestamp during streaming and appends newlin
 		isStreaming: false,
 		availableWidth: 80,
 	});
-	assert.match(completedRender, /^Streaming output\.\.\.\n\x1b\[2m\d{2}:\d{2}:\d{2}\x1b\[22m$/);
+	assert.match(completedRender, /^Streaming output\.\.\.\n\n\x1b\[2m\d{2}:\d{2}:\d{2}\x1b\[22m$/);
+});
+
+test("assistant message ending with a markdown table separates timestamp with a blank line", async () => {
+	const handlers = new Map();
+	let registeredTransformer;
+
+	const piMock = {
+		on: (event, handler) => handlers.set(event, handler),
+		registerMarkdownTransformer: (transformer) => {
+			registeredTransformer = transformer;
+		},
+		registerToolRenderer: () => {},
+	};
+
+	extension(piMock);
+
+	const ctxMock = {
+		ui: { theme: undefined },
+		sessionManager: { getEntries: () => [] },
+	};
+	await handlers.get("message_end")({ message: { role: "assistant" } }, ctxMock);
+
+	const tableMarkdown = [
+		"| 问题 | 状态 |",
+		"| --- | --- |",
+		"| 熔断器循环 | 已确认 |",
+		"| agent 误用 id | 推测中 |",
+	].join("\n");
+
+	const rendered = registeredTransformer(tableMarkdown, {
+		messageType: "assistant",
+		isStreaming: false,
+		availableWidth: 80,
+	});
+
+	assert.match(rendered, /\| agent 误用 id \| 推测中 \|\n\n\x1b\[2m\d{2}:\d{2}:\d{2}\x1b\[22m$/);
+
+	const renderedTwice = registeredTransformer(rendered, {
+		messageType: "assistant",
+		isStreaming: false,
+		availableWidth: 80,
+	});
+	assert.equal(renderedTwice, rendered);
 });
 
 test("tool renderer keeps timestamp on the same line as Took or status text", async () => {

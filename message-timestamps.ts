@@ -65,7 +65,7 @@ function appendTimestampToMarkdown(markdown: string, badge: string): string {
 		return markdown;
 	}
 
-	return `${trimmed}\n${badge}`;
+	return `${trimmed}\n\n${badge}`;
 }
 
 function extractTextOutput(result: any, expanded: boolean, theme?: Theme): string | undefined {
