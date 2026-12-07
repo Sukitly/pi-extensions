@@ -9,10 +9,10 @@ const COMMAND_ARGS = ["on", "off", "status"] as const;
 
 export const GEMINI_IDLE_TIMEOUT_NOTICE = [
 	"Runtime transport note (informational):",
-	"- Tool-call arguments are buffered upstream and delivered all at once only after the entire tool call is generated, rather than streamed incrementally.",
+	"- Tool-call arguments are delivered as a single payload only after the entire tool call is generated, rather than streamed incrementally.",
 	"- While a single large tool call is being constructed, zero bytes are transmitted on the response stream.",
-	"- The outbound network relay enforces a 60-second idle timeout and closes the connection if no bytes arrive for 60 seconds, which aborts the current turn.",
-	"- Use your own judgment when preparing potentially large tool calls (such as large file writes, broad edits, or long inline scripts): if generating the arguments for a single call could approach 60 seconds, consider splitting the work across multiple smaller tool calls.",
+	"- The HTTP connection has a 60-second idle timeout and closes if no bytes arrive for 60 seconds, which aborts the current turn.",
+	"- Splitting unusually large single tool-call payloads into smaller calls avoids hitting the idle timeout; use your own judgment on when to do so.",
 ].join("\n");
 
 const WRAPPED_NOTICE = `<${SECTION_NAME}>\n${GEMINI_IDLE_TIMEOUT_NOTICE}\n</${SECTION_NAME}>`;
