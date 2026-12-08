@@ -1,11 +1,6 @@
-import type { ExtensionAPI, ExtensionContext, SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
-import type { AutocompleteItem } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 
-const STATE_ENTRY_TYPE = "antigravity-gemini-idle-timeout";
 const RECOVERY_MESSAGE_TYPE = "antigravity-gemini-idle-timeout-recovery";
-const STATUS_KEY = "antigravity-gemini-idle-timeout";
-const COMMAND_NAME = "gemini-idle-notice";
-const COMMAND_ARGS = ["on", "off", "status"] as const;
 
 export const IDLE_TIMEOUT_MIN_DURATION_MS = 45_000;
 export const MAX_CONSECUTIVE_RECOVERIES = 2;
@@ -75,24 +70,11 @@ export function isLikelyIdleTimeoutError(
 	return duration >= IDLE_TIMEOUT_MIN_DURATION_MS;
 }
 
-function readSessionEnabled(ctx: ExtensionContext): boolean {
-	let enabled = true;
-	for (const entry of ctx.sessionManager.getBranch()) {
-		if (entry.type !== "custom" || entry.customType !== STATE_ENTRY_TYPE) continue;
-		const data = entry.data as { enabled?: unknown } | undefined;
-		if (typeof data?.enabled === "boolean") {
-			enabled = data.enabled;
-		}
-	}
-	return enabled;
-}
-
 type PendingRecovery = {
 	failedEntryId: string;
 };
 
 export default function antigravityGeminiIdleTimeoutExtension(pi: ExtensionAPI) {
-	let enabled = true;
 	let turnStartMs: number | null = null;
 	let consecutiveRecoveries = 0;
 	let pendingRecovery: PendingRecovery | null = null;
@@ -103,43 +85,10 @@ export default function antigravityGeminiIdleTimeoutExtension(pi: ExtensionAPI) 
 		pendingRecovery = null;
 	}
 
-	function renderStatus(ctx: ExtensionContext, model: ModelLike = ctx.model): void {
-		if (!ctx.hasUI) return;
-		if (!isAntigravityGeminiModel(model)) {
-			ctx.ui.setStatus(STATUS_KEY, undefined);
-			return;
-		}
-		const label = ctx.ui.theme.fg(enabled ? "accent" : "muted", "Gemini 60s recovery:");
-		const state = enabled ? ctx.ui.theme.fg("success", "on") : ctx.ui.theme.fg("warning", "off");
-		ctx.ui.setStatus(STATUS_KEY, `${label} ${state}`);
-	}
-
-	function restoreState(ctx: ExtensionContext): void {
-		enabled = readSessionEnabled(ctx);
-		resetRunState();
-		renderStatus(ctx);
-	}
-
-	pi.on("session_start", (_event, ctx) => {
-		restoreState(ctx);
-	});
-
-	pi.on("session_tree", (_event, ctx) => {
-		restoreState(ctx);
-	});
-
-	pi.on("model_select", (event, ctx) => {
-		renderStatus(ctx, event.model);
-	});
-
-	pi.on("session_shutdown", () => {
-		enabled = true;
-		resetRunState();
-	});
-
-	pi.on("before_agent_start", () => {
-		resetRunState();
-	});
+	pi.on("session_start", resetRunState);
+	pi.on("session_tree", resetRunState);
+	pi.on("session_shutdown", resetRunState);
+	pi.on("before_agent_start", resetRunState);
 
 	pi.on("turn_start", () => {
 		turnStartMs = Date.now();
@@ -151,11 +100,6 @@ export default function antigravityGeminiIdleTimeoutExtension(pi: ExtensionAPI) 
 
 		if (event.outcome !== "error") {
 			consecutiveRecoveries = 0;
-			pendingRecovery = null;
-			return undefined;
-		}
-
-		if (!enabled) {
 			pendingRecovery = null;
 			return undefined;
 		}
@@ -207,7 +151,7 @@ export default function antigravityGeminiIdleTimeoutExtension(pi: ExtensionAPI) 
 		const recovery = pendingRecovery;
 		pendingRecovery = null;
 
-		if (!enabled || !recovery || event.outcome !== "error") {
+		if (!recovery || event.outcome !== "error") {
 			return undefined;
 		}
 
@@ -235,45 +179,5 @@ export default function antigravityGeminiIdleTimeoutExtension(pi: ExtensionAPI) 
 		if (event.aborted) {
 			consecutiveRecoveries = 0;
 		}
-	});
-
-	pi.registerCommand(COMMAND_NAME, {
-		description: "Toggle or inspect session-scoped Antigravity Gemini 60s idle-timeout recovery (on|off|status)",
-		getArgumentCompletions: (prefix: string): AutocompleteItem[] | null => {
-			const normalized = prefix.trim().toLowerCase();
-			const items = COMMAND_ARGS.filter((arg) => arg.startsWith(normalized)).map((arg) => ({
-				value: arg,
-				label: arg,
-			}));
-			return items.length > 0 ? items : null;
-		},
-		handler: async (args, ctx) => {
-			const arg = args.trim().toLowerCase();
-			let changed = false;
-
-			if (arg === "on") {
-				changed = !enabled;
-				enabled = true;
-			} else if (arg === "off") {
-				changed = enabled;
-				enabled = false;
-			} else if (arg === "" || arg === "toggle") {
-				enabled = !enabled;
-				changed = true;
-			} else if (arg !== "status") {
-				ctx.ui.notify(`Usage: /${COMMAND_NAME} [on|off|status]`, "warning");
-				return;
-			}
-
-			if (changed) {
-				pi.appendEntry(STATE_ENTRY_TYPE, { enabled });
-				if (!enabled) pendingRecovery = null;
-			}
-			renderStatus(ctx);
-
-			const appliesNow = isAntigravityGeminiModel(ctx.model);
-			const suffix = appliesNow ? "" : " (inactive on current model)";
-			ctx.ui.notify(`Gemini 60s recovery: ${enabled ? "on" : "off"}${suffix}`, "info");
-		},
 	});
 }
