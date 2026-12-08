@@ -11,6 +11,8 @@ const DEFAULT_LIMIT = 300;
 const MAX_LIMIT = 1000;
 const TTL_DAYS = 30;
 const TTL_MS = TTL_DAYS * 24 * 60 * 60 * 1000;
+const MAX_TRANSIENT_RETRIES = 2;
+const RETRY_BASE_DELAY_MS = 500;
 
 const READ_URL_PARAMS = Type.Object({
 	url: Type.String({ description: "HTTPS URL to read. Non-HTTPS URLs are refused. By default the URL is canonicalized before fetching and caching: fragments are removed, query parameters are stripped, and non-root trailing slashes are removed." }),
@@ -232,14 +234,23 @@ async function saveCached(normalized: NormalizedUrl, markdown: string, auth: Jin
 }
 
 class JinaFetchError extends Error {
+	readonly httpStatus: number;
+	readonly auth: JinaAuthMode;
+	readonly payload: JinaErrorPayload | undefined;
+	readonly bodySnippet: string;
+
 	constructor(
-		public readonly httpStatus: number,
-		public readonly auth: JinaAuthMode,
-		public readonly payload: JinaErrorPayload | undefined,
-		public readonly bodySnippet: string,
+		httpStatus: number,
+		auth: JinaAuthMode,
+		payload: JinaErrorPayload | undefined,
+		bodySnippet: string,
 	) {
 		super(formatJinaErrorMessage(httpStatus, auth, payload, bodySnippet));
 		this.name = "JinaFetchError";
+		this.httpStatus = httpStatus;
+		this.auth = auth;
+		this.payload = payload;
+		this.bodySnippet = bodySnippet;
 	}
 }
 
@@ -264,11 +275,55 @@ function formatJinaErrorMessage(httpStatus: number, auth: JinaAuthMode, payload:
 }
 
 function shouldRetryWithApiKey(error: unknown): boolean {
-	return error instanceof JinaFetchError && (error.httpStatus === 402 || error.httpStatus === 429);
+	return (
+		error instanceof JinaFetchError &&
+		(error.httpStatus === 401 || error.httpStatus === 402 || error.httpStatus === 403 || error.httpStatus === 429)
+	);
+}
+
+function isAbortError(error: unknown, signal?: AbortSignal): boolean {
+	if (signal?.aborted) return true;
+	return error instanceof Error && error.name === "AbortError";
+}
+
+function isRetryableTransientError(error: unknown, signal?: AbortSignal): boolean {
+	if (isAbortError(error, signal)) return false;
+	if (error instanceof JinaFetchError) {
+		return error.httpStatus === 408 || error.httpStatus >= 500;
+	}
+	return true;
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted) {
+		return Promise.reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+	}
+	return new Promise((resolve, reject) => {
+		const onAbort = () => {
+			clearTimeout(timer);
+			reject(signal?.reason ?? new DOMException("The operation was aborted.", "AbortError"));
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
 }
 
 function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
+	if (!(error instanceof Error)) return String(error);
+	const cause = (error as { cause?: unknown }).cause;
+	if (cause instanceof Error) {
+		const code = (cause as { code?: unknown }).code;
+		const causeDetail = typeof code === "string" && !cause.message.includes(code)
+			? `${code}: ${cause.message}`
+			: cause.message;
+		if (causeDetail && !error.message.includes(causeDetail)) {
+			return `${error.message} (${causeDetail})`;
+		}
+	}
+	return error.message;
 }
 
 function jinaErrorAdvice(error: unknown): string | undefined {
@@ -284,10 +339,15 @@ function jinaErrorAdvice(error: unknown): string | undefined {
 			? "Anonymous Jina quota is unavailable. Set JINA_API_KEY to retry with authenticated quota."
 			: "The configured JINA_API_KEY has insufficient balance/quota. Recharge it or use a different key.";
 	}
-	if (error.httpStatus === 401 || error.httpStatus === 403) {
+	if (error.httpStatus === 401) {
 		return error.auth === "api-key"
 			? "The configured JINA_API_KEY was rejected. Check that the key is valid and has access to Reader API."
 			: "Jina rejected the anonymous request. Try again later or configure JINA_API_KEY.";
+	}
+	if (error.httpStatus === 403) {
+		return error.auth === "api-key"
+			? "Access was forbidden. Check that JINA_API_KEY has Reader API access and that the target URL allows public access."
+			: "Jina rejected the anonymous request or the target URL blocked access. Try again later or configure JINA_API_KEY.";
 	}
 	if (error.httpStatus === 404) {
 		return "Jina could not read this URL. Check that the URL is correct and publicly accessible.";
@@ -326,9 +386,41 @@ async function fetchFromJinaOnce(url: string, auth: JinaAuthMode, signal?: Abort
 	return body;
 }
 
-async function fetchFromJina(url: string, signal?: AbortSignal): Promise<FetchResult> {
+type RetryOptions = {
+	maxRetries?: number;
+	baseDelayMs?: number;
+	sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+};
+
+async function fetchFromJinaWithRetry(
+	url: string,
+	auth: JinaAuthMode,
+	signal?: AbortSignal,
+	options: RetryOptions = {},
+): Promise<string> {
+	if (auth === "api-key" && !process.env.JINA_API_KEY) {
+		throw new Error("JINA_API_KEY is not set");
+	}
+
+	const maxRetries = options.maxRetries ?? MAX_TRANSIENT_RETRIES;
+	const baseDelayMs = options.baseDelayMs ?? RETRY_BASE_DELAY_MS;
+	const sleep = options.sleep ?? sleepWithSignal;
+
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await fetchFromJinaOnce(url, auth, signal);
+		} catch (error) {
+			if (attempt >= maxRetries || !isRetryableTransientError(error, signal)) {
+				throw error;
+			}
+			await sleep(baseDelayMs * 2 ** attempt, signal);
+		}
+	}
+}
+
+async function fetchFromJina(url: string, signal?: AbortSignal, options: RetryOptions = {}): Promise<FetchResult> {
 	try {
-		const markdown = await fetchFromJinaOnce(url, "anonymous", signal);
+		const markdown = await fetchFromJinaWithRetry(url, "anonymous", signal, options);
 		return { markdown, auth: "anonymous" };
 	} catch (anonymousError) {
 		if (!shouldRetryWithApiKey(anonymousError)) {
@@ -345,7 +437,7 @@ async function fetchFromJina(url: string, signal?: AbortSignal): Promise<FetchRe
 		}
 
 		try {
-			const markdown = await fetchFromJinaOnce(url, "api-key", signal);
+			const markdown = await fetchFromJinaWithRetry(url, "api-key", signal, options);
 			return { markdown, auth: "api-key" };
 		} catch (apiKeyError) {
 			const advice = jinaErrorAdvice(apiKeyError) ?? jinaErrorAdvice(anonymousError);
