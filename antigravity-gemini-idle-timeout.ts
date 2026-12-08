@@ -6,9 +6,9 @@ export const IDLE_TIMEOUT_MIN_DURATION_MS = 45_000;
 export const MAX_CONSECUTIVE_RECOVERIES = 2;
 
 export const GEMINI_TIMEOUT_RECOVERY_PROMPT = [
-	"The previous response disconnected due to a 60-second HTTP idle timeout, likely while constructing a large tool call.",
+	"An attempted response right before this message disconnected due to a 60-second HTTP idle timeout and was dropped from the conversation history (so it is not visible in your context), likely while constructing a large tool call.",
 	"Tool-call arguments are sent all at once after generation finishes, so very large single tool calls can hit the 60-second idle timeout.",
-	"Continue the task using smaller, incremental tool calls instead of one large tool call.",
+	"Continue from the current conversation state using smaller, incremental tool calls instead of one large tool call.",
 ].join("\n");
 
 const EXCLUDED_ERROR_PATTERN =
