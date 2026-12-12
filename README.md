@@ -12,6 +12,7 @@ A small collection of extensions for [pi-coding-agent](https://github.com/badlog
 | `docs-changes.ts` | Shows changed files under `agent-docs/` (fallback: `docs/`) as a widget | Auto-runs on session start and after agent turns | Git repo with an `agent-docs/` or `docs/` directory |
 | `export-dialogue.ts` | Exports the current branch to a dated, LLM-titled JSONL file | Run `/xp` | Active model credentials; optional `PI_XP_PATH` |
 | `git-diff-stats.ts` | Appends whole-branch `+added -deleted` line counts, plus an uncommitted marker, after the branch name on the footer's cwd line | Auto-runs on session start, after agent turns, and after mutating tools | Git repo; TUI mode |
+| `disable-background.ts` | Blocks agent Bash invocations that run commands in the background or detached from foreground execution (`&`, `nohup`, `setsid`, `disown`, `bg`, `coproc`, `screen`, `tmux`, `at`, `batch`, `daemonize`, `start-stop-daemon`, `systemd-run`) | Auto-runs for agent Bash tool calls | None |
 | `disable-find.ts` | Blocks agent Bash invocations of `find` and directs the agent to use `fd` or `rg` | Auto-runs for agent Bash tool calls | `fd` and `rg` in Pi's managed tool path |
 | `read-url.ts` | Adds a `read_url` tool that reads public URLs as Markdown through Jina Reader | Agent calls `read_url` when it needs external docs | Optional `JINA_API_KEY` for authenticated Jina quota |
 | `usage-widget.ts` | Shows legacy Codex, OpenCode Go, and xAI subscription usage bars or an OpenAI subscription quota-unavailable notice | Auto-runs on session start, model change, and after agent turns | Legacy OpenAI Codex auth, OpenCode Go, xAI OAuth, or OpenAI subscription OAuth |
@@ -28,6 +29,7 @@ cp continue.ts ~/.pi/agent/extensions/
 cp docs-changes.ts ~/.pi/agent/extensions/
 cp export-dialogue.ts ~/.pi/agent/extensions/
 cp git-diff-stats.ts ~/.pi/agent/extensions/
+cp disable-background.ts ~/.pi/agent/extensions/
 cp disable-find.ts ~/.pi/agent/extensions/
 mkdir -p ~/.pi/agent/extensions/blocked-commands/find
 cp blocked-commands/find/find ~/.pi/agent/extensions/blocked-commands/find/
@@ -253,6 +255,27 @@ Use it when:
 - you want a portable JSONL transcript of the current branch
 - you want dialogue exports named by topic instead of session UUID
 
+### `disable-background.ts`
+
+Blocks background and detached commands in agent-initiated Bash tool calls before execution, without replacing Pi's built-in Bash tool.
+
+Behavior:
+
+- Adds an up-front system-prompt rule forbidding background commands and timeout workarounds, instructing the agent to run synchronously in the foreground and report problems directly to the user
+- Rejects standalone shell background operators (`&`) as well as background/detached commands (`nohup`, `setsid`, `disown`, `bg`, `coproc`, `daemonize`, `start-stop-daemon`, `systemd-run`, `screen`, `tmux`, `at`, `batch`) before execution
+- Inspects common wrappers (`env`, `sudo`, `command`, `builtin`, `exec`, `time`, `nice`, `ionice`, `stdbuf`), command/process substitutions (`$(...)`, backticks, `<(...)`, `>(...)`), `eval`, and nested shell `-c` invocations (`sh`, `bash`, `zsh`, `dash`, `ksh`, `ash`, `fish`)
+- Rejection explicitly tells the agent not to run any background commands, not to work around the Bash timeout or restriction, and to report problems directly to the user
+- Allows valid foreground uses of `&` (`&&`, `2>&1`, `&>`, `&>>`, `|&`, `case` `;&` / `;;&`, arithmetic `((a & b))` / `$((a & b))`, parameter expansions, quoted text, escaped characters, comments, and heredoc bodies) as well as ordinary arguments and availability checks (`command -v nohup`)
+- Covers nested Bash calls through `ctx.executeTool`, including codemode
+- Coexists with `bash-timeout.ts` and `disable-find.ts` regardless of hook order
+- Does not affect user-initiated `!` or `!!` Bash commands in Pi
+
+Run its tests with:
+
+```bash
+node --test tests/disable-background.test.mjs
+```
+
 ### `disable-find.ts`
 
 Blocks `find` in agent-initiated Bash tool calls and directs the agent toward the faster managed search tools already provided by Pi.
@@ -406,6 +429,7 @@ Notifies the interactive UI after an agent run with output tokens per second, in
 | `docs-changes.ts` | Hidden when neither `agent-docs/` nor `docs/` exists, or the selected directory has no matching changes. |
 | `export-dialogue.ts` | `/xp` makes a separate title-generation request with the active model. The request is not persisted in the exported session. |
 | `git-diff-stats.ts` | Replaces the footer, so it conflicts with any other `setFooter` extension (last one to run wins). It reuses the built-in `FooterComponent`, but cannot read the auto-compaction flag, so the stats line always shows `(auto)`. The base branch is resolved from local refs only; after a long gap without fetching, a branch rebased onto newer upstream commits can report a stale merge base. Shows nothing outside a git repo or when the branch has no net change. |
+| `disable-background.ts` | Applies only to agent Bash tool calls. User-initiated `!` and `!!` Bash commands in Pi remain unrestricted. Detection is a lexical guard rather than a full Bash parser or sandbox. |
 | `disable-find.ts` | Applies only to agent Bash tool calls. User-initiated `!` and `!!` Bash commands in Pi remain unrestricted. The extension fails to load if its dedicated shim or shared message file is missing. |
 | `read-url.ts` | Reads public URLs through Jina Reader. Set `JINA_API_KEY` only if you want authenticated fallback after anonymous quota is exhausted. |
 | `usage-widget.ts` | Hidden for unsupported providers, OpenAI API keys, and xAI API keys. Native OpenAI subscription OAuth shows a quota-unavailable notice; refresh failures show sanitized errors, retaining stale data when available. |
