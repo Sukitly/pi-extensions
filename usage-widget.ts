@@ -90,6 +90,19 @@ interface XaiBillingResponse {
 	} | null;
 }
 
+interface GoogleAiUltraModelUsage {
+	modelId?: string | null;
+	usedPercentage?: number | null;
+}
+
+interface GoogleAiUltraUsageResponse {
+	remainingPercentage?: number | null;
+	resetTime?: string | null;
+	modelUsages?: GoogleAiUltraModelUsage[] | null;
+}
+
+type SupportedUsageProvider = "openai-codex" | "opencode-go" | "xai" | "google-ai-ultra";
+
 function pad2(n: number): string {
 	return n.toString().padStart(2, "0");
 }
@@ -395,6 +408,36 @@ function normalizeXaiUsage(data: XaiBillingResponse): UsageResponse {
 	};
 }
 
+function normalizeGoogleAiUltraUsage(data: GoogleAiUltraUsageResponse): UsageResponse {
+	if (typeof data?.remainingPercentage !== "number" || !Number.isFinite(data.remainingPercentage)) {
+		throw new Error("Missing remainingPercentage in Google AI Ultra usage response");
+	}
+	const remainingTenths = Math.min(1000, Math.max(0, Math.round(data.remainingPercentage * 10)));
+	const utilization = (1000 - remainingTenths) / 10;
+	const resetsAt = typeof data.resetTime === "string" && data.resetTime.trim() !== "" ? data.resetTime : null;
+	return {
+		windows: [
+			{
+				label: "30d",
+				utilization,
+				resetsAt,
+				windowSeconds: THIRTY_DAYS_SECONDS,
+			},
+		],
+	};
+}
+
+function extractBearerTokenFromHeaders(headers: Record<string, string | null> | undefined): string | undefined {
+	if (!headers) return undefined;
+	for (const [name, value] of Object.entries(headers)) {
+		if (name.toLowerCase() === "authorization" && typeof value === "string") {
+			const match = /^Bearer\s+(.+)$/i.exec(value.trim());
+			if (match?.[1]) return match[1].trim();
+		}
+	}
+	return undefined;
+}
+
 function resolveUsageForModel(data: UsageResponse | null, modelId?: string): UsageResponse | null {
 	if (!data) return null;
 	if (!data.groups) return data;
@@ -502,17 +545,51 @@ async function fetchXaiUsage(apiKey: string): Promise<UsageResponse> {
 	return normalizeXaiUsage((await requireUsageResponse(response)) as XaiBillingResponse);
 }
 
+const GOOGLE_AI_ULTRA_USAGE_ENDPOINT = "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota";
+
+async function fetchGoogleAiUltraUsage(accessToken: string): Promise<UsageResponse> {
+	if (!accessToken) throw new Error("Missing Google AI Ultra OAuth credentials; please log in");
+	const userAgent = typeof navigator !== "undefined" ? `pi (${navigator.platform || "unknown"})` : "pi";
+	const response = await fetch(GOOGLE_AI_ULTRA_USAGE_ENDPOINT, {
+		method: "GET",
+		headers: {
+			Accept: "application/json",
+			Authorization: `Bearer ${accessToken}`,
+			"User-Agent": userAgent,
+		},
+		signal: AbortSignal.timeout(10000),
+	});
+	return normalizeGoogleAiUltraUsage((await requireUsageResponse(response)) as GoogleAiUltraUsageResponse);
+}
+
 async function fetchUsage(provider: string, apiKey: string): Promise<UsageResponse | null> {
 	if (provider === "openai-codex") return fetchCodexUsage(apiKey);
 	if (provider === "opencode-go") return fetchOpenCodeGoUsage(apiKey);
 	if (provider === "xai") return fetchXaiUsage(apiKey);
+	if (provider === "google-ai-ultra") return fetchGoogleAiUltraUsage(apiKey);
 	return null;
 }
 
 function supportsUsageWidget(
 	provider: string | null | undefined,
-): provider is "openai-codex" | "opencode-go" | "xai" {
-	return provider === "openai-codex" || provider === "opencode-go" || provider === "xai";
+): provider is SupportedUsageProvider {
+	return (
+		provider === "openai-codex" ||
+		provider === "opencode-go" ||
+		provider === "xai" ||
+		provider === "google-ai-ultra"
+	);
+}
+
+async function resolveUsageCredential(
+	modelRegistry: ExtensionContext["modelRegistry"],
+	provider: SupportedUsageProvider,
+): Promise<string | undefined> {
+	if (provider === "google-ai-ultra") {
+		const auth = (await modelRegistry.getProviderAuth(provider))?.auth;
+		return extractBearerTokenFromHeaders(auth?.headers) ?? auth?.apiKey;
+	}
+	return modelRegistry.getApiKeyForProvider(provider);
 }
 
 const WIDGET_ID = "provider-usage";
@@ -562,7 +639,7 @@ export default function (pi: ExtensionAPI) {
 		ctx: ExtensionContext,
 		provider: string | null,
 		model: ExtensionContext["model"] = ctx.model,
-	): provider is "openai-codex" | "opencode-go" | "xai" {
+	): provider is SupportedUsageProvider {
 		if (!supportsUsageWidget(provider)) return false;
 		if (provider === "xai") return isUsingOAuthFor(ctx, "xai", model);
 		return true;
@@ -642,7 +719,7 @@ export default function (pi: ExtensionAPI) {
 		const refresh = (async () => {
 			let apiKey: string | undefined;
 			try {
-				apiKey = await modelRegistry.getApiKeyForProvider(provider);
+				apiKey = await resolveUsageCredential(modelRegistry, provider);
 				if (!apiKey) throw new Error("No API credentials available; please log in");
 				const data = await fetchUsage(provider, apiKey);
 				if (data) {

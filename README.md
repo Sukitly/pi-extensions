@@ -15,7 +15,7 @@ A small collection of extensions for [pi-coding-agent](https://github.com/badlog
 | `disable-background.ts` | Blocks agent Bash invocations that run commands in the background or detached from foreground execution (`&`, `nohup`, `setsid`, `disown`, `bg`, `coproc`, `screen`, `tmux`, `at`, `batch`, `daemonize`, `start-stop-daemon`, `systemd-run`) | Auto-runs for agent Bash tool calls | None |
 | `disable-find.ts` | Blocks agent Bash invocations of `find` and directs the agent to use `fd` or `rg` | Auto-runs for agent Bash tool calls | `fd` and `rg` in Pi's managed tool path |
 | `read-url.ts` | Adds a `read_url` tool that reads public URLs as Markdown through Jina Reader | Agent calls `read_url` when it needs external docs | Optional `JINA_API_KEY` for authenticated Jina quota |
-| `usage-widget.ts` | Shows legacy Codex, OpenCode Go, and xAI subscription usage bars or an OpenAI subscription quota-unavailable notice | Auto-runs on session start, model change, and after agent turns | Legacy OpenAI Codex auth, OpenCode Go, xAI OAuth, or OpenAI subscription OAuth |
+| `usage-widget.ts` | Shows legacy Codex, OpenCode Go, xAI, and Google AI Ultra subscription usage bars or an OpenAI subscription quota-unavailable notice | Auto-runs on session start, model change, and after agent turns | Legacy OpenAI Codex auth, OpenCode Go, xAI OAuth, Google AI Ultra OAuth, or OpenAI subscription OAuth |
 | `tps.ts` | Reports output tokens per second and token usage after each agent run | Auto-runs after agent turns | Interactive UI |
 
 ## Installation
@@ -381,6 +381,7 @@ Handled providers:
 - `openai-codex`: legacy Codex subscription usage bars
 - `opencode-go`: OpenCode Go 5h / 7d / 30d usage bars
 - `xai`: SuperGrok / X Premium OAuth weekly credit usage bar; API-key authentication keeps the widget hidden
+- `google-ai-ultra`: Google AI Ultra plan OAuth shared monthly (`30d`) allowance usage bar
 - `openai`: ChatGPT subscription OAuth shows a quota-unavailable notice and `https://chatgpt.com/settings/usage`; API-key authentication keeps the widget hidden
 
 Behavior:
@@ -400,6 +401,7 @@ Data sources:
 - Legacy Codex: `https://chatgpt.com/backend-api/wham/usage`
 - OpenCode Go: `https://opencode.ai/console/api/go/status`, the same endpoint the console UI reads
 - xAI OAuth subscription: `https://cli-chat-proxy.grok.com/v1/billing?format=credits`
+- Google AI Ultra OAuth subscription: `https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota`
 - Native OpenAI subscription: no supported quota API; the widget makes no usage requests and does not resolve or refresh access tokens
 
 Pi added native OpenAI subscription sign-in in v0.99.0. Its direct OAuth tokens target `api.openai.com` and are rejected by the legacy ChatGPT usage endpoint. OpenAI [confirmed that quota reporting is not currently supported](https://github.com/openai/sign-in-with-chatgpt-devkit/issues/3#issuecomment-5936080960). The widget does not borrow another account's legacy Codex credentials, read browser cookies, or estimate remaining quota from local token counts. Native subscription limits may include app-specific allowances, so legacy plan quota is not a replacement. See OpenAI's [errors and recovery guidance](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery).
