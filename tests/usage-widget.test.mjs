@@ -8,7 +8,7 @@ const source = stripTypeScriptTypes(readFileSync(new URL("../usage-widget.ts", i
 	.replace(/^import .*;$/gm, "")
 	.replace("export default function", "return function");
 const codexKey = `header.${btoa(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account" } }))}.signature`;
-function harness({ provider = "opencode-go", key = "sk-test-secret", fetch, credentials, oauth = false, hasUI = true } = {}) {
+function harness({ provider = "opencode-go", key = "sk-test-secret", fetch, credentials, providerAuth, oauth = false, hasUI = true } = {}) {
 	const handlers = new Map();
 	let widget = "";
 	const extension = new Function("Text", "fetch", source)(class { constructor(text) { this.text = text; } }, fetch);
@@ -17,6 +17,7 @@ function harness({ provider = "opencode-go", key = "sk-test-secret", fetch, cred
 		hasUI, model: { provider },
 		modelRegistry: {
 			getApiKeyForProvider: credentials ?? (async () => key),
+			getProviderAuth: providerAuth ?? (async () => (key ? { auth: { headers: { Authorization: `Bearer ${key}` } } } : undefined)),
 			isUsingOAuth: () => oauth,
 		},
 		ui: { setWidget: (_id, factory) => { widget = factory ? factory({}, { fg: (_color, text) => text }).text : ""; } },
@@ -450,4 +451,84 @@ test("xai falls back to legacy monthlyLimit and redacts xai- tokens on error", a
 	await failing.emit();
 	assert.match(failing.text, /xai usage: refresh failed.*HTTP 401 Unauthorized/);
 	assert.doesNotMatch(failing.text, /xai-secret-12345|xai-other-99999/);
+});
+
+test("google-ai-ultra reads monthly allowance via getProviderAuth Bearer header and caches across models", async () => {
+	let requests = 0;
+	let apiKeyReads = 0;
+	let lastUrl = "";
+	let lastHeaders = {};
+	const token = "ya29.google-ultra-secret-token";
+	const h = harness({
+		provider: "google-ai-ultra",
+		oauth: true,
+		credentials: async () => { apiKeyReads++; return undefined; },
+		providerAuth: async () => ({ auth: { headers: { authorization: `Bearer ${token}` } } }),
+		fetch: async (url, options) => {
+			requests++;
+			lastUrl = url;
+			lastHeaders = options?.headers ?? {};
+			return Response.json({
+				remainingPercentage: 99.3,
+				resetTime: "2027-01-01T08:00:00Z",
+				modelUsages: [{ modelId: "gemini-4-neon", usedPercentage: 100 }],
+			});
+		},
+	});
+
+	await h.emit("session_start", { model: { id: "gemini-4-neon", provider: "google-ai-ultra" } });
+	assert.equal(apiKeyReads, 0);
+	assert.equal(lastUrl, "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota");
+	assert.equal(lastHeaders.Authorization, `Bearer ${token}`);
+	assert.equal(requests, 1);
+	assert.match(h.text, /30d: \[░{10}\] 1% ~ \d{2}-\d{2} \d{2}:\d{2} [▲▼]\d+\.\d%/);
+
+	await h.emit("model_select", { model: { id: "gemini-4-carbon", provider: "google-ai-ultra" } });
+	assert.equal(requests, 1);
+	assert.match(h.text, /30d: \[░{10}\] 1%/);
+});
+
+test("google-ai-ultra rejects missing remainingPercentage without treating it as exhausted and retains stale data", async () => {
+	let missing = false;
+	const h = harness({
+		provider: "google-ai-ultra",
+		key: "ya29.google-ultra-token",
+		oauth: true,
+		fetch: async () => Response.json(
+			missing ? { resetTime: "2027-01-01T08:00:00Z" } : { remainingPercentage: 75, resetTime: "2027-01-01T08:00:00Z" },
+		),
+	});
+
+	await h.emit();
+	assert.match(h.text, /30d: \[███░░░░░░░\] 25%/);
+
+	missing = true;
+	await h.emit();
+	assert.match(h.text, /30d: \[███░░░░░░░\] 25%/);
+	assert.match(h.text, /google-ai-ultra usage: refresh failed \(stale data\) — Error: Missing remainingPercentage/);
+});
+
+test("google-ai-ultra surfaces auth errors and redacts ya29 tokens on HTTP failure", async () => {
+	const missingCreds = harness({
+		provider: "google-ai-ultra",
+		oauth: true,
+		providerAuth: async () => undefined,
+		fetch: async () => Response.json({ remainingPercentage: 50 }),
+	});
+	await missingCreds.emit();
+	assert.match(missingCreds.text, /google-ai-ultra usage: refresh failed.*No API credentials/);
+
+	const token = "ya29.secret_google_access_token";
+	const failing = harness({
+		provider: "google-ai-ultra",
+		oauth: true,
+		providerAuth: async () => ({ auth: { headers: { Authorization: `Bearer ${token}` } } }),
+		fetch: async () => Response.json(
+			{ error: { message: `invalid token ${token} and ya29.another_secret_token` } },
+			{ status: 401, statusText: "Unauthorized" },
+		),
+	});
+	await failing.emit();
+	assert.match(failing.text, /google-ai-ultra usage: refresh failed.*HTTP 401 Unauthorized/);
+	assert.doesNotMatch(failing.text, /ya29\.secret_google_access_token|ya29\.another_secret_token/);
 });
