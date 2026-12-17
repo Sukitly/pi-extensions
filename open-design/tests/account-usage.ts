@@ -85,8 +85,8 @@ try {
   assert.equal(usage.windows.length, 2);
   assert.ok(Math.abs((usage.windows[0]?.percentUsed ?? 0) - 20) < 1e-9);
   assert.equal(usage.windows[1]?.resetAt, undefined);
-  assert.match(widgetLine(usage, theme), /5h: \[▓▓░{6}\x1b\[2m░{2}\x1b\[22m\] 20%/);
-  assert.match(widgetLine(usage, theme), /7d: \[▓▓\x1b\[2m░{8}\x1b\[22m\] 20%/);
+  assert.match(widgetLine(usage, theme), /5h: \[▓▓░{8}\] 20%/);
+  assert.match(widgetLine(usage, theme), /7d: \[▓▓░{8}\] 20%/);
   const equivalent = parseCredits({ windowLimits: {
     fiveHour: { used: 200, cap: 1000, resetAt: usage.windows[0]!.resetAt },
     weekly: { used: 400, cap: 2000 },
