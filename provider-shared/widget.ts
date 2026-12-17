@@ -34,11 +34,12 @@ export function renderBar(pct: number, diff: number, theme: Theme): string {
 	// Round both boundaries on the same grid. Each cell has exactly one texture.
 	const normal = Math.round(Math.min(used, expected) * width / 100);
 	const end = Math.round(Math.max(used, expected) * width / 100);
-	const delta = "░".repeat(end - normal);
+	const remaining = width - end;
+	const delta = (diff > 0 ? "▒" : "░").repeat(end - normal);
 	const color = diff > 0 ? "mdCode" : "toolDiffAdded";
 	return theme.fg("dim", "[" + "▓".repeat(normal))
 		+ (delta ? theme.fg(color, delta) : "")
-		+ (end < width ? `\x1b[2m${theme.fg("muted", "░".repeat(width - end))}\x1b[22m` : "")
+		+ (remaining > 0 ? theme.fg("border", "░".repeat(remaining)) : "")
 		+ theme.fg("dim", "]");
 }
 

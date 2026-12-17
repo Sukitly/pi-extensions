@@ -53,8 +53,8 @@ try {
   await new Promise(resolve => setImmediate(resolve));
   strictEqual(widgetId, WIDGET_ID);
   strictEqual(placement, "belowEditor");
-  match(widget, /5h: \[▓{2}░{4}░{4}\] 20% ~ \d{2}:\d{2}/);
-  match(widget, /7d: \[▓░{5}░{4}\] 8% ~ (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{2}:\d{2} ▼/);
+  match(widget, /5h: \[▓{2}░{8}\] 20% ~ \d{2}:\d{2}/);
+  match(widget, /7d: \[▓░{9}\] 8% ~ (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d{2}:\d{2} ▼/);
   match(widget, /Monthly: 42 credits left/);
   doesNotMatch(widget, /unknown|resets in/);
 
