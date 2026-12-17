@@ -209,12 +209,9 @@ async function readDiffStats(pi: ExtensionAPI, cwd: string, baseRef: string | nu
 
 function renderStats(stats: DiffStats, theme: Theme): string {
 	const parts: string[] = [];
-	if (stats.added > 0) parts.push(theme.fg("success", `+${stats.added}`));
-	if (stats.deleted > 0) parts.push(theme.fg("error", `-${stats.deleted}`));
-	// `dim` rather than `warning`: an unclean tree is an ordinary resting state, not a
-	// condition to flag. In the default dark theme `warning` is pure #ffff00, the
-	// brightest entry in the palette and twice the luminance of the `success` green
-	// rendering the counts, so it drew more attention than the figures it qualifies.
+	if (stats.added > 0) parts.push(theme.fg("toolDiffAdded", `+${stats.added}`));
+	if (stats.deleted > 0) parts.push(theme.fg("mdCode", `-${stats.deleted}`));
+	// Keep the dirty marker quieter than the change counts.
 	if (stats.dirty) parts.push(theme.fg("dim", DIRTY_MARKER));
 	return parts.length > 0 ? ` ${parts.join(" ")}` : "";
 }
