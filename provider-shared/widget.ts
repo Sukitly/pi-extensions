@@ -1,4 +1,3 @@
-// Shared usage rendering, extracted unchanged from Command Code.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 
 export interface UsageWindow {
@@ -12,6 +11,8 @@ export interface WidgetWindow {
   seconds: number;
 }
 
+const DAY_SECONDS = 86400;
+
 function pad2(n: number): string {
 	return n.toString().padStart(2, "0");
 }
@@ -20,32 +21,45 @@ function formatResetTime(resetAt: number | undefined, windowSeconds: number): st
 	if (resetAt === undefined || !Number.isFinite(resetAt)) return "";
 	const d = new Date(resetAt);
 	const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-	if (windowSeconds < 24 * 60 * 60) return time;
+	if (windowSeconds < DAY_SECONDS) return time;
+	if (windowSeconds >= 14 * DAY_SECONDS) return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`;
 	const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 	return `${days[d.getDay()]} ${time}`;
 }
 
-function renderBar(pct: number): string {
-	const filled = Math.round(pct / 10);
-	return `[${"█".repeat(filled)}${"░".repeat(10 - filled)}]`;
+export function renderBar(pct: number, diff: number, theme: Theme): string {
+	const width = 10;
+	const used = Math.max(0, Math.min(100, pct));
+	const expected = Math.max(0, Math.min(100, used - diff));
+	// Round both boundaries on the same grid. Each cell has exactly one texture.
+	const normal = Math.round(Math.min(used, expected) * width / 100);
+	const end = Math.round(Math.max(used, expected) * width / 100);
+	const delta = "░".repeat(end - normal);
+	const color = diff > 0 ? "mdCode" : "toolDiffAdded";
+	return theme.fg("dim", "[" + "▓".repeat(normal))
+		+ (delta ? theme.fg(color, delta) : "")
+		+ (end < width ? `\x1b[2m${theme.fg("muted", "░".repeat(width - end))}\x1b[22m` : "")
+		+ theme.fg("dim", "]");
 }
 
 export function renderWindow(window: UsageWindow, label: string, seconds: number, theme: Theme, now: number): string | undefined {
 	if (window.used === undefined || window.cap === undefined || window.cap <= 0) return undefined;
 	const pct = Math.max(0, Math.min(100, window.used / window.cap * 100));
 	const resetTime = formatResetTime(window.resetAt, seconds);
+	let diff = 0;
 	let pace = "";
-	if (seconds >= 24 * 60 * 60 && window.resetAt !== undefined) {
+	if (seconds > 0 && window.resetAt !== undefined && Number.isFinite(window.resetAt)) {
 		const elapsed = now - (window.resetAt - seconds * 1000);
 		const expectedPct = Math.min(100, Math.max(0, elapsed / (seconds * 1000) * 100));
-		const diff = pct - expectedPct;
-		pace = ` ${diff > 0
-			? theme.fg("error", `▲${Math.abs(diff).toFixed(1)}%`)
-			: theme.fg("success", `▼${Math.abs(diff).toFixed(1)}%`)}`;
+		diff = pct - expectedPct;
+		if (seconds >= DAY_SECONDS) {
+			const value = Math.abs(diff).toFixed(1);
+			pace = " " + (diff > 0 ? theme.fg("mdCode", `▲${value}%`) : theme.fg("toolDiffAdded", `▼${value}%`));
+		}
 	}
-	return theme.fg("dim", `${label}: ${renderBar(pct)} ${pct.toFixed(0)}%${resetTime ? ` ~ ${resetTime}` : ""}`) + pace;
+	return theme.fg("dim", `${label}: `) + renderBar(pct, diff, theme)
+		+ theme.fg("dim", ` ${pct.toFixed(0)}%${resetTime ? ` ~ ${resetTime}` : ""}`) + pace;
 }
-
 
 export function buildUsageWidgetLine(windows: WidgetWindow[], theme: Theme, now = Date.now(), trailing: string[] = []): string {
   const parts = windows.map(({ window, label, seconds }) => renderWindow(window, label, seconds, theme, now))

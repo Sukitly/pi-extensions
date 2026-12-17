@@ -36,6 +36,8 @@ cp blocked-commands/find/find ~/.pi/agent/extensions/blocked-commands/find/
 cp blocked-commands/find/message.txt ~/.pi/agent/extensions/blocked-commands/find/
 chmod +x ~/.pi/agent/extensions/blocked-commands/find/find
 cp read-url.ts ~/.pi/agent/extensions/
+mkdir -p ~/.pi/agent/extensions/provider-shared
+cp provider-shared/widget.ts ~/.pi/agent/extensions/provider-shared/
 cp usage-widget.ts ~/.pi/agent/extensions/
 cp tps.ts ~/.pi/agent/extensions/
 ```
@@ -388,7 +390,7 @@ Behavior:
 
 - Displays usage bars for primary and secondary windows when quota data is available
 - Shows reset times
-- Computes a 7-day pace delta for windows of one day or longer
+- Bars with a known reset time use the theme's `mdCode` color for usage above the elapsed-time target and `toolDiffAdded` for unused allowance up to the target. Only windows of one day or longer show the difference beside the reset time.
 - Caches usage briefly to avoid excessive requests
 - Refreshes on:
   - `session_start`

@@ -2,16 +2,41 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
+import { stripVTControlCharacters } from "node:util";
+
+import { buildUsageWidgetLine, renderBar, renderWindow } from "../provider-shared/widget.ts";
 
 // Stub only the TUI component; exercise the real fetch, state and lifecycle code.
 const source = stripTypeScriptTypes(readFileSync(new URL("../usage-widget.ts", import.meta.url), "utf8"))
 	.replace(/^import .*;$/gm, "")
 	.replace("export default function", "return function");
+const paceTheme = {
+	fg: (color, text) => color === "mdCode" || color === "toolDiffAdded" ? `<${color}>${text}</${color}>` : text,
+};
+
+test("pace texture and percentage follow the same Pi theme colors", () => {
+	const render = (pct, diff) => stripVTControlCharacters(renderBar(pct, diff, paceTheme));
+	assert.equal(render(30, 14.7), "[▓▓<mdCode>░</mdCode>░░░░░░░]");
+	assert.equal(render(15, -15), "[▓▓<toolDiffAdded>░</toolDiffAdded>░░░░░░░]");
+	assert.equal(render(30, 0), "[▓▓▓░░░░░░░]");
+	assert.equal(render(0, -100), "[<toolDiffAdded>░░░░░░░░░░</toolDiffAdded>]");
+	assert.equal(render(100, 100), "[<mdCode>░░░░░░░░░░</mdCode>]");
+	const weekly = used => renderWindow({ used, cap: 100, resetAt: 302400000 }, "7d", 604800, paceTheme, 0);
+	assert.match(weekly(70), /<mdCode>░░<\/mdCode>.*70%.*<mdCode>▲20\.0%<\/mdCode>$/);
+	assert.match(weekly(30), /<toolDiffAdded>░░<\/toolDiffAdded>.*30%.*<toolDiffAdded>▼20\.0%<\/toolDiffAdded>$/);
+});
+
+test("5h colors pace like 7d but omits the numeric difference", () => {
+	const render = used => stripVTControlCharacters(renderWindow({ used, cap: 100, resetAt: 3 * 3600000 }, "5h", 18000, paceTheme, 0));
+	assert.match(render(60), /^5h: \[▓▓▓▓<mdCode>░░<\/mdCode>░{4}\] 60% ~ \d\d:\d\d$/);
+	assert.match(render(20), /^5h: \[▓▓<toolDiffAdded>░░<\/toolDiffAdded>░{6}\] 20% ~ \d\d:\d\d$/);
+});
+
 const codexKey = `header.${btoa(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "account" } }))}.signature`;
 function harness({ provider = "opencode-go", key = "sk-test-secret", fetch, credentials, providerAuth, oauth = false, hasUI = true } = {}) {
 	const handlers = new Map();
 	let widget = "";
-	const extension = new Function("Text", "fetch", source)(class { constructor(text) { this.text = text; } }, fetch);
+	const extension = new Function("buildUsageWidgetLine", "Text", "fetch", source)(buildUsageWidgetLine, class { constructor(text) { this.text = text; } }, fetch);
 	extension({ on: (event, handler) => handlers.set(event, handler) });
 	const ctx = {
 		hasUI, model: { provider },
@@ -20,7 +45,7 @@ function harness({ provider = "opencode-go", key = "sk-test-secret", fetch, cred
 			getProviderAuth: providerAuth ?? (async () => (key ? { auth: { headers: { Authorization: `Bearer ${key}` } } } : undefined)),
 			isUsingOAuth: () => oauth,
 		},
-		ui: { setWidget: (_id, factory) => { widget = factory ? factory({}, { fg: (_color, text) => text }).text : ""; } },
+		ui: { setWidget: (_id, factory) => { widget = factory ? stripVTControlCharacters(factory({}, { fg: (_color, text) => text }).text) : ""; } },
 	};
 	return {
 		get text() { return widget; },
@@ -369,7 +394,7 @@ test("xai OAuth treats omitted proto3 creditUsagePercent as 0% when currentPerio
 	});
 
 	await h.emit();
-	assert.match(h.text, /7d: \[░{10}\] 0%/);
+	assert.match(h.text, /7d: \[[█▓▒░]{10}\] 0%/);
 });
 
 test("xai API keys and non-interactive sessions stay hidden without usage requests", async () => {
@@ -481,11 +506,11 @@ test("google-ai-ultra reads monthly allowance via getProviderAuth Bearer header 
 	assert.equal(lastUrl, "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota");
 	assert.equal(lastHeaders.Authorization, `Bearer ${token}`);
 	assert.equal(requests, 1);
-	assert.match(h.text, /30d: \[░{10}\] 1% ~ \d{2}-\d{2} \d{2}:\d{2} [▲▼]\d+\.\d%/);
+	assert.match(h.text, /30d: \[[█▓▒░]{10}\] 1% ~ \d{2}-\d{2} \d{2}:\d{2} [▲▼]\d+\.\d%/);
 
 	await h.emit("model_select", { model: { id: "gemini-4-carbon", provider: "google-ai-ultra" } });
 	assert.equal(requests, 1);
-	assert.match(h.text, /30d: \[░{10}\] 1%/);
+	assert.match(h.text, /30d: \[[█▓▒░]{10}\] 1%/);
 });
 
 test("google-ai-ultra rejects missing remainingPercentage without treating it as exhausted and retains stale data", async () => {
@@ -500,11 +525,11 @@ test("google-ai-ultra rejects missing remainingPercentage without treating it as
 	});
 
 	await h.emit();
-	assert.match(h.text, /30d: \[███░░░░░░░\] 25%/);
+	assert.match(h.text, /30d: \[[█▓▒░]{10}\] 25%/);
 
 	missing = true;
 	await h.emit();
-	assert.match(h.text, /30d: \[███░░░░░░░\] 25%/);
+	assert.match(h.text, /30d: \[[█▓▒░]{10}\] 25%/);
 	assert.match(h.text, /google-ai-ultra usage: refresh failed \(stale data\) — Error: Missing remainingPercentage/);
 });
 

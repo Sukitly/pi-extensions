@@ -2,6 +2,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 
+import { buildUsageWidgetLine } from "./provider-shared/widget.ts";
+
 interface UsageWindow {
 	label: string;
 	utilization: number;
@@ -103,10 +105,6 @@ interface GoogleAiUltraUsageResponse {
 
 type SupportedUsageProvider = "openai-codex" | "opencode-go" | "xai" | "google-ai-ultra";
 
-function pad2(n: number): string {
-	return n.toString().padStart(2, "0");
-}
-
 const HOUR_SECONDS = 60 * 60;
 const DAY_SECONDS = 24 * HOUR_SECONDS;
 const FIVE_HOURS_SECONDS = 5 * HOUR_SECONDS;
@@ -120,61 +118,12 @@ function formatWindowDuration(seconds: number): string {
 	return `${seconds}s`;
 }
 
-function formatResetTime(resetsAt: string | null, windowSeconds: number): string {
-	if (!resetsAt) return "";
-	const d = new Date(resetsAt);
-	if (!Number.isFinite(d.getTime())) return "";
-	const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-	if (windowSeconds < DAY_SECONDS) return time;
-	if (windowSeconds >= SEVEN_DAYS_SECONDS * 2) {
-		return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`;
-	}
-	const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-	return `${days[d.getDay()]} ${time}`;
-}
-
-function renderBar(pct: number, barWidth: number): string {
-	const filled = Math.round((pct / 100) * barWidth);
-	const empty = barWidth - filled;
-	return `[${"█".repeat(filled)}${"░".repeat(empty)}]`;
-}
-
-function computePaceDiff(window: UsageWindow): { diff: number; ahead: boolean } | null {
-	if (!window.resetsAt) return null;
-	const resetMs = new Date(window.resetsAt).getTime();
-	if (!Number.isFinite(resetMs)) return null;
-	const windowMs = window.windowSeconds * 1000;
-	const windowStartMs = resetMs - windowMs;
-	const elapsed = Date.now() - windowStartMs;
-	const expectedPct = Math.min(100, Math.max(0, (elapsed / windowMs) * 100));
-	const diff = window.utilization - expectedPct;
-	return { diff, ahead: diff > 0 };
-}
-
-function formatPaceDiff(pace: { diff: number; ahead: boolean }, theme: Theme): string {
-	const label = `${Math.abs(pace.diff).toFixed(1)}%`;
-	if (pace.ahead) {
-		return theme.fg("error", `▲${label}`);
-	}
-	return theme.fg("success", `▼${label}`);
-}
-
-function renderUsageWindow(window: UsageWindow, theme: Theme): string {
-	const resetTime = formatResetTime(window.resetsAt, window.windowSeconds);
-	const bar = renderBar(window.utilization, 10);
-	const pace = window.windowSeconds >= DAY_SECONDS ? computePaceDiff(window) : null;
-	const paceStr = pace ? ` ${formatPaceDiff(pace, theme)}` : "";
-	return (
-		theme.fg(
-			"dim",
-			`${window.label}: ${bar} ${window.utilization.toFixed(0)}%${resetTime ? ` ~ ${resetTime}` : ""}`,
-		) + paceStr
-	);
-}
-
 function buildWidgetLine(data: UsageResponse, theme: Theme): string {
-	if (data.windows.length === 0) return theme.fg("dim", "No usage data");
-	return data.windows.map((window) => renderUsageWindow(window, theme)).join(theme.fg("dim", " • "));
+	return buildUsageWidgetLine(data.windows.map(({ label, utilization, resetsAt, windowSeconds }) => ({
+		label,
+		seconds: windowSeconds,
+		window: { used: utilization, cap: 100, resetAt: resetsAt ? Date.parse(resetsAt) : undefined },
+	})), theme);
 }
 
 function unixSecondsToIso(timestamp: number | null | undefined): string | null {
