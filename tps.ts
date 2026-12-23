@@ -48,8 +48,12 @@ function formatCacheHitPercent(cacheRead: number, promptTokens: number): string 
 
 export default function (pi: ExtensionAPI) {
 	let agentStartMs: number | null = null;
+	let coldStart = false;
 
-	pi.on("agent_start", () => {
+	pi.on("agent_start", (_event, ctx) => {
+		coldStart = !ctx.sessionManager.getBranch().some(
+			(entry) => entry.type === "message" && entry.message.role === "assistant",
+		);
 		agentStartMs = Date.now();
 	});
 
@@ -80,8 +84,23 @@ export default function (pi: ExtensionAPI) {
 
 		const elapsedSeconds = elapsedMs / 1000;
 		const tokensPerSecond = output / elapsedSeconds;
-		const cacheHit = formatCacheHitPercent(cacheRead, input + cacheRead + cacheWrite);
-		const message = `TPS ${tokensPerSecond.toFixed(1)} tok/s. out ${output.toLocaleString()}, in ${input.toLocaleString()}, total ${totalTokens.toLocaleString()}${cacheHit === null ? "" : `, cache hit ${cacheHit}%`}, ${elapsedSeconds.toFixed(1)}s`;
-		ctx.ui.notify(message, "info");
+		const promptTokens = input + cacheRead + cacheWrite;
+		const cacheHit = formatCacheHitPercent(cacheRead, promptTokens);
+		let message = `TPS ${tokensPerSecond.toFixed(1)} tok/s. out ${output.toLocaleString()}, in ${input.toLocaleString()}, total ${totalTokens.toLocaleString()}`;
+		let suffix = `, ${elapsedSeconds.toFixed(1)}s`;
+		if (cacheHit !== null) {
+			const rate = cacheRead / promptTokens;
+			const color = rate < 0.5 ? "error" : rate < 0.8 ? "warning" : rate < 0.95 ? "text" : "success";
+			const value = `${cacheHit}%`;
+			message += ", cache hit ";
+			if (coldStart) {
+				message += value;
+			} else {
+				message += ctx.ui.theme.fg(color, value);
+				// Pi's foreground reset also clears the surrounding info color.
+				suffix = ctx.ui.theme.fg("dim", suffix);
+			}
+		}
+		ctx.ui.notify(message + suffix, "info");
 	});
 }

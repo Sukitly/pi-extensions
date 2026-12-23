@@ -9,7 +9,7 @@ function assistant({ input = 0, output = 1, cacheRead = 0, cacheWrite = 0 } = {}
 	};
 }
 
-function notification(messages) {
+function notification(messages, fg = (_, text) => text, coldStart = false) {
 	const handlers = new Map();
 	const notices = [];
 	extension({ on: (name, handler) => handlers.set(name, handler) });
@@ -17,9 +17,10 @@ function notification(messages) {
 	let now = 0;
 	Date.now = () => now;
 	try {
-		handlers.get("agent_start")();
+		const branch = coldStart ? [] : [{ type: "message", message: assistant() }];
+		handlers.get("agent_start")({}, { sessionManager: { getBranch: () => branch } });
 		now = 1000;
-		handlers.get("agent_end")({ messages }, { hasUI: true, ui: { notify: (text, level) => notices.push({ text, level }) } });
+		handlers.get("agent_end")({ messages }, { hasUI: true, ui: { theme: { fg }, notify: (text, level) => notices.push({ text, level }) } });
 	} finally {
 		Date.now = originalNow;
 	}
@@ -39,6 +40,16 @@ test("omits cache-hit percentage when there are no prompt tokens", () => {
 	assert.deepEqual(notification([assistant({ output: 3 })]), [
 		{ text: "TPS 3.0 tok/s. out 3, in 0, total 3, 1.0s", level: "info" },
 	]);
+});
+
+test("colors only the percentage using the unrounded rate", () => {
+	const fg = (color, text) => `<${color}>${text}</${color}>`;
+	for (const [hits, color] of [[0, "error"], [499, "error"], [500, "warning"], [799, "warning"], [800, "text"], [949, "text"], [950, "success"]]) {
+		const [notice] = notification([assistant({ input: 1000 - hits, cacheRead: hits })], fg);
+		assert.equal(notice.level, "info");
+		assert.ok(notice.text.endsWith(`, cache hit <${color}>${Math.round(hits / 10)}%</${color}><dim>, 1.0s</dim>`));
+	}
+	assert.match(notification([assistant({ input: 10 })], fg, true)[0].text, /cache hit 0%, 1\.0s$/);
 });
 
 test("distinguishes full hits and near-full partial hits", () => {
