@@ -90,10 +90,10 @@ export default function (pi: ExtensionAPI) {
 		let suffix = `, ${elapsedSeconds.toFixed(1)}s`;
 		if (cacheHit !== null) {
 			const rate = cacheRead / promptTokens;
-			const color = rate < 0.5 ? "error" : rate < 0.8 ? "warning" : rate < 0.95 ? "text" : "success";
+			const color = rate < 0.5 ? "error" : rate < 0.8 ? "warning" : rate < 0.95 ? null : "success";
 			const value = `${cacheHit}%`;
 			message += ", cache hit ";
-			if (coldStart) {
+			if (coldStart || color === null) {
 				message += value;
 			} else {
 				message += ctx.ui.theme.fg(color, value);
