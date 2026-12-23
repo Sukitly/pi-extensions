@@ -36,6 +36,15 @@ test("reports aggregate prompt cache-hit percentage after total, including cache
 	assert.deepEqual(notices, [{ text: "TPS 10.0 tok/s. out 10, in 20, total 220, cache hit 43%, 1.0s", level: "info" }]);
 });
 
+test("inherits the notification color from 80% up to but excluding 95%", () => {
+	for (const hits of [800, 875, 949]) {
+		const messages = [assistant({ input: 1000 - hits, cacheRead: hits })];
+		const [notice] = notification(messages, () => assert.fail("unexpected color override"));
+		assert.equal(notice.level, "info");
+		assert.ok(notice.text.endsWith(`, cache hit ${Math.round(hits / 10)}%, 1.0s`));
+	}
+});
+
 test("omits cache-hit percentage when there are no prompt tokens", () => {
 	assert.deepEqual(notification([assistant({ output: 3 })]), [
 		{ text: "TPS 3.0 tok/s. out 3, in 0, total 3, 1.0s", level: "info" },
@@ -44,7 +53,7 @@ test("omits cache-hit percentage when there are no prompt tokens", () => {
 
 test("colors only the percentage using the unrounded rate", () => {
 	const fg = (color, text) => `<${color}>${text}</${color}>`;
-	for (const [hits, color] of [[0, "error"], [499, "error"], [500, "warning"], [799, "warning"], [800, "text"], [949, "text"], [950, "success"]]) {
+	for (const [hits, color] of [[0, "error"], [499, "error"], [500, "warning"], [799, "warning"], [950, "success"]]) {
 		const [notice] = notification([assistant({ input: 1000 - hits, cacheRead: hits })], fg);
 		assert.equal(notice.level, "info");
 		assert.ok(notice.text.endsWith(`, cache hit <${color}>${Math.round(hits / 10)}%</${color}><dim>, 1.0s</dim>`));
