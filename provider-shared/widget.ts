@@ -27,15 +27,27 @@ function formatResetTime(resetAt: number | undefined, windowSeconds: number): st
 	return `${days[d.getDay()]} ${time}`;
 }
 
+function allocateCells(parts: number[], width: number): number[] {
+	const exact = parts.map(pct => pct * width / 100);
+	const cells = exact.map(Math.floor);
+	const left = width - cells.reduce((sum, count) => sum + count, 0);
+	// Stable sorting breaks equal remainders in display order.
+	const order = exact.map((value, i) => ({ i, remainder: value - cells[i] }))
+		.sort((a, b) => b.remainder - a.remainder);
+	for (const { i } of order.slice(0, left)) cells[i]++;
+	return cells;
+}
+
 export function renderBar(pct: number, diff: number, theme: Theme): string {
 	const width = 10;
 	const used = Math.max(0, Math.min(100, pct));
 	const expected = Math.max(0, Math.min(100, used - diff));
-	// Round both boundaries on the same grid. Each cell has exactly one texture.
-	const normal = Math.round(Math.min(used, expected) * width / 100);
-	const end = Math.round(Math.max(used, expected) * width / 100);
-	const remaining = width - end;
-	const delta = (diff > 0 ? "▒" : "░").repeat(end - normal);
+	const [normal, deltaCells, remaining] = allocateCells([
+		Math.min(used, expected),
+		Math.abs(used - expected),
+		100 - Math.max(used, expected),
+	], width);
+	const delta = (diff > 0 ? "▒" : "░").repeat(deltaCells);
 	const color = diff > 0 ? "mdCode" : "toolDiffAdded";
 	return theme.fg("dim", "[" + "▓".repeat(normal))
 		+ (delta ? theme.fg(color, delta) : "")

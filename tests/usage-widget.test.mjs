@@ -14,6 +14,11 @@ const paceTheme = {
 	fg: (color, text) => color === "mdCode" || color === "toolDiffAdded" ? `<${color}>${text}</${color}>` : text,
 };
 
+test("largest remainders give a 17.2 point difference two cells in either direction", () => {
+	assert.equal(renderBar(56, -17.2, paceTheme), "[▓▓▓▓▓<toolDiffAdded>░░</toolDiffAdded>░░░]");
+	assert.equal(renderBar(73.2, 17.2, paceTheme), "[▓▓▓▓▓<mdCode>▒▒</mdCode>░░░]");
+});
+
 test("pace texture and percentage follow the same Pi theme colors", () => {
 	const render = (pct, diff) => stripVTControlCharacters(renderBar(pct, diff, paceTheme));
 	assert.equal(render(30, 14.7), "[▓▓<mdCode>▒</mdCode>░░░░░░░]");
