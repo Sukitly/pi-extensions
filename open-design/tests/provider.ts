@@ -16,13 +16,18 @@ const index = buildChatCatalogIndex(getBuiltinProviders().flatMap((p) => getBuil
 for (const [id, name] of MODEL_IDS) {
   const expected = matchGatewayModel({ id, name, supported_endpoints: ["/chat/completions"] }, index, { provider: PROVIDER_ID, baseUrl: BASE_URL })!.model;
   const model = provider.getModels().find((m) => m.id === id)!;
-  assert.deepEqual(model, expected, "OpenDesign uses the same shared model adapter as Command Code");
+  if (id === "gpt-6-luna") expected.reasoning = true;
+  assert.deepEqual(model, expected, "OpenDesign uses shared metadata with gateway overrides");
   assert.equal(model.reasoning, true);
   assert.ok(model.contextWindow > 128000);
 }
 for (const required of ["deepseek-v4-pro", "grok-4.5", "grok-4.6", "grok-4.7", "qwen3.7-max", "qwen4-max"]) {
   assert.ok(provider.getModels().some((m) => m.id === required), `OpenDesign includes ${required}`);
 }
+const luna = provider.getModels().find((m) => m.id === "gpt-6-luna");
+assert.deepEqual(luna?.input, ["text", "image"]);
+assert.equal(luna?.contextWindow, 1_050_000);
+assert.equal(luna?.maxTokens, 128_000);
 assert.deepEqual(provider.getModels().find((m) => m.id === "qwen4-max")?.input, ["text", "image"]);
 let registered: unknown;
 extension({ registerProvider: (value: unknown) => { registered = value; }, on: () => {}, registerCommand: () => {} } as never);

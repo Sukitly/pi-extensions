@@ -16,6 +16,7 @@ export const MODEL_IDS = [
   ["deepseek-v4-pro", "DeepSeek V4 Pro"],
   ["minimax-m3.1-flash", "MiniMax M3.1 Flash"],
   ["glm-5.3-flash", "GLM-5.3 Flash"],
+  ["gpt-6-luna", "GPT-6 Luna"],
   ["grok-4.5", "Grok 4.5"],
   ["grok-4.6", "Grok 4.6"],
   ["grok-4.7", "Grok 4.7"],
@@ -25,9 +26,13 @@ export const MODEL_IDS = [
 
 export function buildOpenDesignProvider(index?: ChatCatalogIndex): Provider {
   const catalog = index ?? buildChatCatalogIndex(getBuiltinProviders().flatMap((provider) => getBuiltinModels(provider)));
-  const models = MODEL_IDS.map(([id, name]) => matchGatewayModel(
-    { id, name, supported_endpoints: ["/chat/completions"] }, catalog, { provider: PROVIDER_ID, baseUrl: BASE_URL },
-  )!.model);
+  const models = MODEL_IDS.map(([id, name]) => {
+    const { model } = matchGatewayModel(
+      { id, name, supported_endpoints: ["/chat/completions"] }, catalog, { provider: PROVIDER_ID, baseUrl: BASE_URL },
+    )!;
+    // OpenDesign /models advertises reasoning for Luna despite Pi's catalog default.
+    return id === "gpt-6-luna" ? { ...model, reasoning: true } : model;
+  });
   return createProvider({
     id: PROVIDER_ID,
     name: "OpenDesign",
