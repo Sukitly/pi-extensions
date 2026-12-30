@@ -17,11 +17,25 @@ for (const [id, name] of MODEL_IDS) {
   const expected = matchGatewayModel({ id, name, supported_endpoints: ["/chat/completions"] }, index, { provider: PROVIDER_ID, baseUrl: BASE_URL })!.model;
   const model = provider.getModels().find((m) => m.id === id)!;
   if (id === "gpt-6-luna") expected.reasoning = true;
-  assert.deepEqual(model, expected, "OpenDesign uses shared metadata with gateway overrides");
+  if (!id.startsWith("deepseek-")) assert.deepEqual(model, expected, "OpenDesign uses shared metadata with gateway overrides");
   assert.equal(model.reasoning, true);
   assert.ok(model.contextWindow > 128000);
 }
-for (const required of ["deepseek-v4-pro", "grok-4.5", "grok-4.6", "grok-4.7", "qwen3.7-max", "qwen4-max"]) {
+for (const [id, maxTokens, vision] of [
+  ["deepseek-v4-flash", 32_000, false],
+  ["deepseek-v4-flash-vision-exp", 32_000, true],
+  ["deepseek-v4-pro", 128_000, false],
+  ["deepseek-v4.1-flash", 128_000, true],
+  ["deepseek-v4.1-flash-1214", 32_000, true],
+  ["deepseek-v4.1-flash-eco", 128_000, false],
+  ["deepseek-v4.1-flash-eco-1214", 128_000, false],
+] as const) {
+  const model = provider.getModels().find((m) => m.id === id);
+  assert.equal(model?.contextWindow, 1_048_000, id);
+  assert.equal(model?.maxTokens, maxTokens, id);
+  assert.deepEqual(model?.input, vision ? ["text", "image"] : ["text"], id);
+}
+for (const required of ["grok-4.5", "grok-4.6", "grok-4.7", "qwen3.7-max", "qwen4-max"]) {
   assert.ok(provider.getModels().some((m) => m.id === required), `OpenDesign includes ${required}`);
 }
 const luna = provider.getModels().find((m) => m.id === "gpt-6-luna");
