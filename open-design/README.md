@@ -1,7 +1,9 @@
 # OpenDesign Cloud for Pi
 
 Registers OpenDesign's OpenAI Chat Completions endpoint as a native Pi provider.
-The registered model IDs are `deepseek-v4.1-flash`, `deepseek-v4-pro`,
+The registered model IDs are `deepseek-v4.1-flash`, `deepseek-v4.1-flash-1214`,
+`deepseek-v4.1-flash-eco`, `deepseek-v4.1-flash-eco-1214`, `deepseek-v4-pro`,
+`deepseek-v4-flash`, `deepseek-v4-flash-vision-exp`,
 `minimax-m3.1-flash`, `glm-5.3-flash`, `gpt-6-luna`, `grok-4.5`, `grok-4.6`, `grok-4.7`,
 `qwen3.7-max`, and `qwen4-max`. Availability depends on your OpenDesign account.
 
@@ -53,8 +55,8 @@ renamed in `/accounts`; no identity is guessed from a secret key.
   permanent. Re-login if the server rejects them; no fake refresh is performed.
 - Model capabilities, thinking levels, context and output limits now use the
   same Pi built-in catalog matching as Command Code, rather than hard-coded
-  128K/text-only defaults. These are upstream metadata, not verified gateway
-  guarantees; use models.json overrides if OpenDesign imposes different limits.
+  128K/text-only defaults. OpenDesign's catalog overrides DeepSeek input
+  modalities and token limits, and enables reasoning for DeepSeek and GPT-6 Luna.
 - Pi's displayed cost is zero because plan credits are not a per-token price;
   **zero does not mean free**. Check the Cloud console for real usage.
 - The model catalog is static; there is no automatic model discovery. Usage
